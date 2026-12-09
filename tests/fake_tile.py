@@ -28,6 +28,7 @@ class FakeTile:  # pylint: disable=too-few-public-methods
         *,
         cid: int = 3,
         song_response: int = 0x02,
+        stop_response: int = 0x03,
         song_error: bool = False,
         respond: bool = True,
         truncate_open_channel: bool = False,
@@ -41,6 +42,7 @@ class FakeTile:  # pylint: disable=too-few-public-methods
         self.auth_key = auth_key
         self.cid = cid
         self.song_response = song_response
+        self.stop_response = stop_response
         self.song_error = song_error
         self.respond = respond
         self.truncate_open_channel = truncate_open_channel
@@ -52,6 +54,7 @@ class FakeTile:  # pylint: disable=too-few-public-methods
         self.session_key: bytes | None = None
         self.nonce = 0
         self.songs: list[bytes] = []
+        self.stopped = False
         self.closed_by_client = False
 
     def handle(self, frame: bytes) -> list[bytes]:
@@ -90,6 +93,9 @@ class FakeTile:  # pylint: disable=too-few-public-methods
             return responses
         if message[0] == 0x05 and self.song_error:
             return [bytes([self.cid, 0x05, 0x05, 0x05]) + FAKE_MIC]
+        if message[0] == 0x05 and message[1:2] == b"\x03":
+            self.stopped = self.stop_response == 0x03
+            return [bytes([self.cid, 0x07, self.stop_response]) + FAKE_MIC]
         if message[0] == 0x05:
             self.songs.append(message[1:])
             return [bytes([self.cid, 0x07, self.song_response]) + FAKE_MIC]

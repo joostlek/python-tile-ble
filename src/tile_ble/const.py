@@ -55,12 +55,14 @@ class SongCommand(IntEnum):
     """Song sub-commands."""
 
     PLAY = 0x02
+    STOP = 0x03
 
 
 class SongResponse(IntEnum):
     """Song sub-responses."""
 
     PLAY_OK = 0x02
+    STOP_OK = 0x03
     ERROR = 0x20
 
 

@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, patch
 
+from bleak.backends.device import BLEDevice
 from bleak.exc import BleakError
 import pytest
 
@@ -23,8 +24,6 @@ from .fake_tile import FakeBleakClient, FakeTile
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-
-    from bleak.backends.device import BLEDevice
 
 
 @contextmanager
@@ -49,6 +48,65 @@ async def test_ring(ble_device: BLEDevice, volume: TileVolume, song: bytes) -> N
 
     assert tile.songs == [song]
     assert tile.closed_by_client
+    assert client.disconnected
+
+
+async def test_stop_ring(ble_device: BLEDevice) -> None:
+    """Stop a Tile ring through an authenticated SONG STOP command."""
+    tile = FakeTile(AUTH_KEY)
+    client = FakeBleakClient(tile)
+    with _connect_to(client):
+        await TileBleDevice(ble_device, AUTH_KEY_B64).async_stop_ring()
+
+    assert tile.stopped
+    assert not tile.songs
+    assert tile.closed_by_client
+    assert client.disconnected
+
+
+async def test_ring_then_stop_after_ble_address_changes(ble_device: BLEDevice) -> None:
+    """A fresh authenticated connection can stop a ring after MAC rotation."""
+    tile = FakeTile(AUTH_KEY)
+    addresses: list[str] = []
+
+    async def establish_connection(
+        _client_class: type[Any], device: BLEDevice, _name: str
+    ) -> FakeBleakClient:
+        addresses.append(device.address)
+        # Each new Bluetooth connection begins a separate authenticated session.
+        tile.nonce = 0
+        tile.session_key = None
+        return FakeBleakClient(tile)
+
+    new_device = BLEDevice("CC:DD:EE:FF:00:11", "Tile", None)
+    with patch(
+        "tile_ble.device.establish_connection", side_effect=establish_connection
+    ):
+        await TileBleDevice(ble_device, AUTH_KEY_B64).async_ring(TileVolume.LOW)
+        assert not tile.stopped
+        await TileBleDevice(new_device, AUTH_KEY_B64).async_stop_ring()
+
+    assert addresses == [ble_device.address, new_device.address]
+    assert tile.songs == [b"\x02\x01\x01"]
+    assert tile.stopped
+    assert tile.closed_by_client
+
+
+@pytest.mark.parametrize(
+    ("tile_kwargs", "match"),
+    [
+        pytest.param({"stop_response": 0x20}, "refused to stop", id="refused"),
+        pytest.param({"song_error": True}, "returned an error", id="toa_error"),
+    ],
+)
+async def test_stop_ring_error(
+    ble_device: BLEDevice, tile_kwargs: dict[str, Any], match: str
+) -> None:
+    """Reject STOP errors and clean up the Bluetooth connection."""
+    client = FakeBleakClient(FakeTile(AUTH_KEY, **tile_kwargs))
+    with _connect_to(client), pytest.raises(TileBleError, match=match):
+        await TileBleDevice(ble_device, AUTH_KEY_B64).async_stop_ring()
+    assert not client.tile.stopped
     assert client.disconnected
 
 
