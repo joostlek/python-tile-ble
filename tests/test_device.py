@@ -107,6 +107,28 @@ async def test_ring_tile_error(
     assert client.disconnected
 
 
+async def test_rejects_corrupted_incoming_mic(ble_device: BLEDevice) -> None:
+    """Reject the received response instead of trusting its trailing MIC."""
+    client = FakeBleakClient(FakeTile(AUTH_KEY, corrupt_response_mic=True))
+    with (
+        _connect_to(client),
+        pytest.raises(TileBleAuthenticationError, match="invalid response MIC"),
+    ):
+        await TileBleDevice(ble_device, AUTH_KEY_B64).async_ring()
+    assert client.disconnected
+
+
+async def test_rejects_truncated_channel_response(ble_device: BLEDevice) -> None:
+    """A short reply fails immediately rather than causing a timeout."""
+    client = FakeBleakClient(FakeTile(AUTH_KEY, truncate_song_response=True))
+    with (
+        _connect_to(client),
+        pytest.raises(TileBleError, match="truncated channel response"),
+    ):
+        await TileBleDevice(ble_device, AUTH_KEY_B64).async_ring()
+    assert client.disconnected
+
+
 async def test_no_response(ble_device: BLEDevice) -> None:
     """Test a Tile that does not respond."""
     client = FakeBleakClient(FakeTile(AUTH_KEY, respond=False))
