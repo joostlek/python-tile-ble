@@ -36,6 +36,8 @@ class FakeTile:  # pylint: disable=too-few-public-methods
         private_id: bool = False,
         tdi_available: int = 0x0F,
         tdi_error: bool = False,
+        corrupt_response_mic: bool = False,
+        truncate_song_response: bool = False,
     ) -> None:
         """Initialize the fake Tile."""
         self.auth_key = auth_key
@@ -51,6 +53,9 @@ class FakeTile:  # pylint: disable=too-few-public-methods
         self.tdi_error = tdi_error
         self.session_key: bytes | None = None
         self.nonce = 0
+        self.response_nonce = 0
+        self.corrupt_response_mic = corrupt_response_mic
+        self.truncate_song_response = truncate_song_response
         self.songs: list[bytes] = []
         self.closed_by_client = False
 
@@ -75,28 +80,45 @@ class FakeTile:  # pylint: disable=too-few-public-methods
             self.nonce.to_bytes(8, "little") + bytes([1, len(message)]) + message,
         )[:4]
         if mic != expected:
-            return [bytes([self.cid, 0x13, 0x01]) + mic + expected + FAKE_MIC]
+            return [self._signed_response(bytes([0x13, 0x01]) + mic + expected)]
         return self._handle_message(message)
+
+    def _signed_response(self, message: bytes) -> bytes:
+        """Sign a Tile-to-client notification with its independent TX nonce."""
+        assert self.session_key is not None
+        self.response_nonce += 1
+        mic = _hmac32(
+            self.session_key,
+            self.response_nonce.to_bytes(8, "little")
+            + bytes([0, len(message)])
+            + message,
+        )[:4]
+        if self.corrupt_response_mic:
+            mic = bytes([mic[0] ^ 1]) + mic[1:]
+        return bytes([self.cid]) + message + mic
 
     def _handle_message(self, message: bytes) -> list[bytes]:
         if message[0] == 0x12:
             features = b"\x0f\xff\x01"
+            self.response_nonce += 1  # READY consumes nonce 1 in Android.
             responses = [
                 bytes([self.cid, 0x01, 14]) + features + b"\x01\x00\x00\x00" + FAKE_MIC
             ]
             if self.send_noise:
-                # A keep-alive check that no request waits for.
-                responses.append(bytes([self.cid, 0x0A, 0x01]) + FAKE_MIC)
+                # A correctly signed keep-alive that no request waits for.
+                responses.append(self._signed_response(b"\x0a\x01"))
             return responses
         if message[0] == 0x05 and self.song_error:
-            return [bytes([self.cid, 0x05, 0x05, 0x05]) + FAKE_MIC]
+            return [self._signed_response(b"\x05\x05\x05")]
         if message[0] == 0x05:
             self.songs.append(message[1:])
-            return [bytes([self.cid, 0x07, self.song_response]) + FAKE_MIC]
+            if self.truncate_song_response:
+                return [bytes([self.cid, 0x07])]
+            return [self._signed_response(bytes([0x07, self.song_response]))]
         if message[0] == 0x11:
             self.closed_by_client = True
-            return [bytes([self.cid, 0x13, 0x00]) + FAKE_MIC]
-        return [bytes([self.cid, 0x05, 0x02, message[0]]) + FAKE_MIC]
+            return [self._signed_response(b"\x13\x00")]
+        return [self._signed_response(bytes([0x05, 0x02, message[0]]))]
 
     def _handle_connectionless(
         self, token: bytes, command: int, payload: bytes
