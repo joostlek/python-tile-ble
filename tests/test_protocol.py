@@ -60,6 +60,19 @@ def test_session_key_and_mic_are_deterministic() -> None:
     assert mic != compute_mic(session_key, 2, b"\x12\x13")
 
 
+def test_sres_matches_real_mep_firmware() -> None:
+    """MEP SRES pads 14- and 10-byte randoms separately to 16 bytes."""
+    assert compute_sres(AUTH_KEY, b"\xaa" * 14, b"\xbb" * 10) == bytes.fromhex(
+        "3635e2c6"
+    )
+
+
+def test_hmac_rejects_oversized_messages() -> None:
+    """The Android HMAC helper rejects messages longer than 32 bytes."""
+    with pytest.raises(ValueError, match="32-byte TOA protocol limit"):
+        compute_mic(bytes(16), 1, b"\xaa" * 23)
+
+
 def test_crypto_known_answers(snapshot: SnapshotAssertion) -> None:
     """Test the SRES, session key and MIC for fixed inputs."""
     rand_a, rand_t = b"\xaa" * 14, b"\xbb" * 13
