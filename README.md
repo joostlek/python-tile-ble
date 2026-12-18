@@ -60,18 +60,20 @@ if __name__ == "__main__":
 
 `async_get_tiles()` logs in to the Tile cloud with the account email and password. It returns a `TileCloudTile` with `tile_id`, `name` and `auth_key` for each Tile. `auth_key` is `None` when the cloud sends no key. Tile Labels are not returned.
 
+### Identify Tiles with rotating Bluetooth addresses
+
+A Tile's `0xFEED` service data contains a rotating private ID. Match it to an
+account Tile without relying on its Bluetooth address:
+
 ```python
-from aiohttp import ClientSession
-
-from tile_ble import async_get_tiles
-
-async with ClientSession() as session:
-    tiles = await async_get_tiles(session, "user@example.com", "password")
+resolver = await TileAdvertisementResolver.async_from_tiles(tiles)
+match = resolver.resolve(advertisement.service_data.get(TILE_SERVICE_UUID, b""))
 ```
 
-Use `address_matches_tile_id()` to find the Bluetooth device of each Tile.
-
-Tiles advertise the `TILE_SERVICE_UUID` service. Use it to find Tiles in a scan.
+`tiles` comes from `async_get_tiles()` and `advertisement` from Bleak. Reuse the
+resolver across scans; it returns `None` for unknown advertisements, or a
+`TileAdvertisement` containing the stable Tile ID, counter, and flags. For
+locally stored keys, use `TileAdvertisementResolver({tile_id: auth_key})`.
 
 ### Find which Tile is which
 
