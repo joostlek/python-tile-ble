@@ -261,6 +261,16 @@ class TileBleDevice:
             msg = f"The Tile refused to ring: {response.payload.hex()}"
             raise TileBleError(msg)
 
+    async def async_stop_ring(self) -> None:
+        """Stop the Tile's find song, connecting and authenticating if needed."""
+        async with self._channel() as channel:
+            response = await channel.request(
+                bytes([ToaCommand.SONG, SongCommand.STOP]), ToaResponse.SONG
+            )
+        if response.payload[:1] != bytes([SongResponse.STOP_OK]):
+            msg = f"The Tile refused to stop ringing: {response.payload.hex()}"
+            raise TileBleError(msg)
+
 
 async def async_read_tile_id(ble_device: BLEDevice) -> str:
     """Return the Tile ID of a Tile as hex. This does not need an auth key."""
