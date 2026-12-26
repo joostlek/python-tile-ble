@@ -15,6 +15,7 @@ from bleak_retry_connector import establish_connection
 from tile_ble.const import (
     CLIENT_MPS,
     CONNECTIONLESS_CID,
+    MAX_RING_DURATION,
     RAND_A_LEN,
     RAND_T_LEN,
     RESPONSE_TIMEOUT,
@@ -250,13 +251,21 @@ class TileBleDevice:
         async with self._channel():
             pass
 
-    async def async_ring(self, volume: TileVolume = TileVolume.HIGH) -> None:
-        """Make the Tile play its find song."""
+    async def async_ring(
+        self, volume: TileVolume = TileVolume.HIGH, duration: int | None = None
+    ) -> None:
+        """Make the Tile play its find song.
+
+        The duration is in seconds. Without it, the Tile picks how long it rings.
+        """
+        command = [ToaCommand.SONG, SongCommand.PLAY, TILE_SONG_FIND, volume]
+        if duration is not None:
+            if not 1 <= duration <= MAX_RING_DURATION:
+                msg = f"The duration must be 1 to {MAX_RING_DURATION} seconds"
+                raise ValueError(msg)
+            command.append(duration)
         async with self._channel() as channel:
-            response = await channel.request(
-                bytes([ToaCommand.SONG, SongCommand.PLAY, TILE_SONG_FIND, volume]),
-                ToaResponse.SONG,
-            )
+            response = await channel.request(bytes(command), ToaResponse.SONG)
         if response.payload[:1] != bytes([SongResponse.PLAY_OK]):
             msg = f"The Tile refused to ring: {response.payload.hex()}"
             raise TileBleError(msg)

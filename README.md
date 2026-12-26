@@ -47,7 +47,7 @@ async def main() -> None:
 
     tile = TileBleDevice(ble_device, "AAECAwQFBgcICQoLDA0ODw==")
     await tile.async_authenticate()
-    await tile.async_ring(volume=TileVolume.MEDIUM)
+    await tile.async_ring(volume=TileVolume.MEDIUM, duration=10)
 
 
 if __name__ == "__main__":
@@ -55,6 +55,8 @@ if __name__ == "__main__":
 ```
 
 `async_authenticate()` proves that the key belongs to this Tile. It does not ring the Tile.
+
+`async_ring()` takes an optional `duration` from 1 to 255 seconds. Without it, the Tile picks how long it rings.
 
 ### Get the auth keys from the Tile cloud
 
@@ -103,7 +105,7 @@ All exceptions derive from `TileBleError`.
 | `TileCloudAuthenticationError` | The Tile cloud rejects the email or password.                        |
 | `TileCloudError`               | A Tile cloud request fails.                                          |
 
-`TileBleDevice` raises `ValueError` when the auth key is not a 16-byte base64 value.
+`TileBleDevice` raises `ValueError` when the auth key is not a 16-byte base64 value. `async_ring()` raises `ValueError` when the duration is not 1 to 255 seconds.
 
 ## Known limitations
 
@@ -111,6 +113,7 @@ All exceptions derive from `TileBleError`.
 - Newer Tiles (firmware 48.x) are reported to fail to enable notifications under BlueZ.
 - It is unknown whether a Tile accepts a connection while the phone of the owner is connected to it.
 - There is no command to stop a ring. A ring stops by itself after a time-out.
+- The ring duration is only honored by Tiles with the Tile Song Duration (TSD) feature. This library does not read the features of a Tile, so it cannot tell whether a Tile honors the duration.
 - The protocol is not documented. Tile can change it at any time.
 - `address_matches_tile_id()` uses a rule for Tiles with a Private ID that is inferred from two Tiles only.
 
