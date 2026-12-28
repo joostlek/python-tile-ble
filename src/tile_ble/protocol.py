@@ -32,9 +32,12 @@ class ToaMessage:
 
 
 def _hmac_sha256(key: bytes, *parts: bytes) -> bytes:
-    """Return HMAC-SHA256 over the parts, zero-padded or truncated to 32 bytes."""
-    data = b"".join(parts)[:_HMAC_INPUT_LEN].ljust(_HMAC_INPUT_LEN, b"\x00")
-    return hmac.new(key, data, hashlib.sha256).digest()
+    """Return HMAC-SHA256 over the concatenated parts, zero-padded to 32 bytes."""
+    data = b"".join(parts)
+    if len(data) > _HMAC_INPUT_LEN:
+        msg = "HMAC input exceeds the 32-byte TOA protocol limit"
+        raise ValueError(msg)
+    return hmac.new(key, data.ljust(_HMAC_INPUT_LEN, b"\x00"), hashlib.sha256).digest()
 
 
 def decode_auth_key(auth_key: str) -> bytes:
@@ -51,7 +54,7 @@ def decode_auth_key(auth_key: str) -> bytes:
 
 
 def compute_sres(auth_key: bytes, rand_a: bytes, rand_t: bytes) -> bytes:
-    """Return the SRES the Tile sends in its AUTHENTICATE response."""
+    """Return MEP SRES, padding each random independently to 16 bytes."""
     data = rand_a.ljust(16, b"\x00") + rand_t.ljust(16, b"\x00")
     return hmac.new(auth_key, data, hashlib.sha256).digest()[4:8]
 
