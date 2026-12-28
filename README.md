@@ -56,6 +56,13 @@ if __name__ == "__main__":
 
 `async_authenticate()` proves that the key belongs to this Tile. It does not ring the Tile.
 
+To stop an ongoing find song, call `await tile.async_stop_ring()`. This sends
+the authenticated SONG STOP command and checks the Tile's response. Like
+`async_ring()`, it connects to the BLE address supplied to `TileBleDevice`;
+if the Tile has rotated its address, provide its latest connectable BLE device.
+A local task cancellation or Bluetooth disconnect alone is not a confirmed
+stop-ringing acknowledgement.
+
 ### Get the auth keys from the Tile cloud
 
 `async_get_tiles()` logs in to the Tile cloud with the account email and password. It returns a `TileCloudTile` with `tile_id`, `name` and `auth_key` for each Tile. `auth_key` is `None` when the cloud sends no key. Tile Labels are not returned.
