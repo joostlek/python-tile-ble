@@ -14,6 +14,7 @@ from tile_ble.protocol import (
     build_channel_frame,
     build_connectionless_frame,
     compute_mic,
+    compute_response_mic,
     compute_sres,
     decode_auth_key,
     derive_session_key,
@@ -90,11 +91,36 @@ def test_parse_connectionless_frame() -> None:
 
 
 def test_parse_channel_frame() -> None:
-    """Test parsing channel responses strips the MIC."""
-    frame = b"\x03\x07\x02" + b"\xff" * 4
-    assert parse_channel_frame(frame, 3) == ToaMessage(0x07, b"\x02")
-    assert parse_channel_frame(frame, 4) is None
-    assert parse_channel_frame(b"\x03\x07", 3) is None
+    """Validate the incoming MIC rather than stripping untrusted bytes."""
+    key = bytes(16)
+    frame = b"\x03\x07\x02" + compute_response_mic(key, 1, b"\x07\x02")
+    assert parse_channel_frame(frame, 3, key, 1) == ToaMessage(0x07, b"\x02")
+    assert parse_channel_frame(frame, 4, key, 1) is None
+    with pytest.raises(TileBleError, match="truncated channel response"):
+        parse_channel_frame(b"\x03\x07", 3, key, 1)
+    with pytest.raises(TileBleError, match="invalid response MIC"):
+        parse_channel_frame(frame[:-1] + b"\xff", 3, key, 1)
+
+
+def test_ready_can_skip_normal_mic_verification() -> None:
+    """Android treats READY specially but still consumes the first RX nonce."""
+    frame = b"\x03\x01\x13" + b"\xff" * 4
+    assert parse_channel_frame(frame, 3, bytes(16), 1, verify_mic=False) == (
+        ToaMessage(0x01, b"\x13")
+    )
+
+
+def test_response_mic_official_android_vector() -> None:
+    """Tile-to-client MIC uses direction zero and an independent RX nonce."""
+    key = derive_session_key(
+        AUTH_KEY, b"\xaa" * 14, b"\xbb" * 13, 3, bytes.fromhex("deadbeef")
+    )
+    assert compute_response_mic(key, 1, bytes.fromhex("120113")) == bytes.fromhex(
+        "4230ac55"
+    )
+    assert compute_response_mic(key, 2, bytes.fromhex("120113")) != (
+        compute_response_mic(key, 1, bytes.fromhex("120113"))
+    )
 
 
 def test_parse_tdi_response() -> None:

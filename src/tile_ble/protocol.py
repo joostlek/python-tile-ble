@@ -18,7 +18,7 @@ from tile_ble.const import (
     TILE_ID_LEN,
     TdiResponse,
 )
-from tile_ble.exceptions import TileBleError
+from tile_ble.exceptions import TileBleAuthenticationError, TileBleError
 
 _HMAC_INPUT_LEN = 32
 
@@ -73,6 +73,19 @@ def compute_mic(session_key: bytes, nonce: int, message: bytes) -> bytes:
     )[:MIC_LEN]
 
 
+def compute_response_mic(session_key: bytes, nonce: int, message: bytes) -> bytes:
+    """Compute a Tile-to-client MIC (direction 0), using the receive nonce."""
+    if not 0 <= nonce < (1 << 64) or not 1 <= len(message) <= 22:
+        msg = "Invalid Tile response nonce or message length"
+        raise ValueError(msg)
+    return _hmac_sha256(
+        session_key,
+        nonce.to_bytes(8, "little"),
+        bytes([0x00, len(message)]),
+        message,
+    )[:MIC_LEN]
+
+
 def build_connectionless_frame(token: bytes, command: int, payload: bytes) -> bytes:
     """Build a frame for the connectionless channel."""
     return bytes([CONNECTIONLESS_CID]) + token + bytes([command]) + payload
@@ -92,15 +105,26 @@ def parse_connectionless_frame(data: bytes, token: bytes) -> ToaMessage | None:
     return ToaMessage(data[5], data[6:])
 
 
-def parse_channel_frame(data: bytes, cid: int) -> ToaMessage | None:
-    """Parse a response on an open channel.
+def parse_channel_frame(
+    data: bytes, cid: int, session_key: bytes, nonce: int, *, verify_mic: bool = True
+) -> ToaMessage | None:
+    """Parse a response and authenticate its MIC with the receive nonce.
 
-    The trailing MIC is stripped but not verified, as the Tile's signing scheme
-    for responses is not documented.
+    The first READY response uses a special decoding path in the official
+    Android client, so the caller may skip MIC verification for READY only.
     """
-    if len(data) < 2 + MIC_LEN or data[0] != cid:
+    if not data or data[0] != cid:
         return None
-    return ToaMessage(data[1], data[2:-MIC_LEN])
+    if len(data) < 2 + MIC_LEN:
+        msg = "The Tile sent a truncated channel response"
+        raise TileBleError(msg)
+    message = data[1:-MIC_LEN]
+    if verify_mic and not hmac.compare_digest(
+        data[-MIC_LEN:], compute_response_mic(session_key, nonce, message)
+    ):
+        msg = "The Tile sent an invalid response MIC"
+        raise TileBleAuthenticationError(msg)
+    return ToaMessage(message[0], message[1:])
 
 
 def parse_tdi_response(message: ToaMessage) -> bytes:

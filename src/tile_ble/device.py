@@ -71,18 +71,51 @@ class _Channel:
         self._cid = CONNECTIONLESS_CID
         self._session_key = b""
         self._nonce = 0
+        self._receive_nonce = 0
+        self._ready = False
         self._closed = False
         self._waiters: dict[int, asyncio.Future[ToaMessage]] = {}
+
+    def _parse_notification(self, frame: bytes) -> ToaMessage | None:
+        """Parse incoming TOA frames, tracking the independent receive nonce."""
+        if self._cid == CONNECTIONLESS_CID:
+            return parse_connectionless_frame(frame, self._token)
+        if not frame or frame[0] != self._cid:
+            return None
+        if len(frame) < 6:
+            msg = "The Tile sent a truncated channel response"
+            raise TileBleError(msg)
+        # The Android READY handler consumes nonce 1 without the normal
+        # MIC check. Its next authenticated CID response uses nonce 2.
+        ready = (
+            frame[1] == ToaResponse.READY
+            and not self._ready
+            and ToaResponse.READY in self._waiters
+        )
+        self._receive_nonce += 1
+        message = parse_channel_frame(
+            frame,
+            self._cid,
+            self._session_key,
+            self._receive_nonce,
+            verify_mic=not ready,
+        )
+        if ready:
+            self._ready = True
+        return message
 
     def handle_notification(
         self, _characteristic: BleakGATTCharacteristic, data: bytearray
     ) -> None:
-        """Dispatch a response from the Tile to the request waiting for it."""
-        frame = bytes(data)
-        if self._cid == CONNECTIONLESS_CID:
-            message = parse_connectionless_frame(frame, self._token)
-        else:
-            message = parse_channel_frame(frame, self._cid)
+        """Dispatch a verified response to the request waiting for it."""
+        if self._closed:
+            return
+        try:
+            message = self._parse_notification(bytes(data))
+        except TileBleError as err:
+            self._closed = True
+            self._fail_waiters(err)
+            return
         if message is None:
             return
 
