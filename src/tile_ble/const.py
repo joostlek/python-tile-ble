@@ -22,6 +22,9 @@ CLIENT_MPS = 0x13
 
 TILE_SONG_FIND = 0x01
 
+# The ring duration is sent as a single byte of seconds.
+MAX_RING_DURATION = 0xFF
+
 # Bit in the TDI AVAILABLE response that is set when the Tile can send its Tile ID.
 TDI_TILE_ID_AVAILABLE = 0x01
 

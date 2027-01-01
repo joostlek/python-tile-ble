@@ -34,22 +34,39 @@ def _connect_to(client: FakeBleakClient) -> Iterator[None]:
 
 
 @pytest.mark.parametrize(
-    ("volume", "song"),
+    ("volume", "duration", "song"),
     [
-        pytest.param(TileVolume.HIGH, b"\x02\x01\x03", id="high"),
-        pytest.param(TileVolume.LOW, b"\x02\x01\x01", id="low"),
+        pytest.param(TileVolume.HIGH, None, b"\x02\x01\x03", id="high"),
+        pytest.param(TileVolume.LOW, None, b"\x02\x01\x01", id="low"),
+        pytest.param(TileVolume.MEDIUM, 1, b"\x02\x01\x02\x01", id="min_duration"),
+        pytest.param(TileVolume.HIGH, 255, b"\x02\x01\x03\xff", id="max_duration"),
     ],
 )
-async def test_ring(ble_device: BLEDevice, volume: TileVolume, song: bytes) -> None:
+async def test_ring(
+    ble_device: BLEDevice, volume: TileVolume, duration: int | None, song: bytes
+) -> None:
     """Test ringing plays the find song and cleans up."""
     tile = FakeTile(AUTH_KEY)
     client = FakeBleakClient(tile)
     with _connect_to(client):
-        await TileBleDevice(ble_device, AUTH_KEY_B64).async_ring(volume)
+        await TileBleDevice(ble_device, AUTH_KEY_B64).async_ring(volume, duration)
 
     assert tile.songs == [song]
     assert tile.closed_by_client
     assert client.disconnected
+
+
+@pytest.mark.parametrize("duration", [0, 256])
+async def test_ring_invalid_duration(ble_device: BLEDevice, duration: int) -> None:
+    """Test a duration that does not fit in a byte is rejected before connecting."""
+    connect = AsyncMock()
+    with (
+        patch("tile_ble.device.establish_connection", connect),
+        pytest.raises(ValueError, match="1 to 255 seconds"),
+    ):
+        await TileBleDevice(ble_device, AUTH_KEY_B64).async_ring(duration=duration)
+
+    connect.assert_not_awaited()
 
 
 async def test_ignores_other_frames(ble_device: BLEDevice) -> None:
